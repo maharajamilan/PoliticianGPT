@@ -97,6 +97,27 @@ This will run for a while — Twitter rate-limits requests, so it may pause and 
 
 ---
 
+## Step 5.5 (optional) — Scrape op-eds
+
+Politicians' offices announce published op-eds in their press releases (with titles like "ICYMI: ... Pens Op-Ed" or "READ: ..."). This script finds those announcements, follows the links to the actual outlets (New York Times, Fox News, local papers, etc.), and pulls the full text where possible. For paywalled pieces it automatically tries the Internet Archive; anything it still can't retrieve keeps the office's excerpt and gets flagged for manual follow-up.
+
+**Run this after Step 3** (it reads from the press releases you already scraped):
+
+```bash
+python3 scrape_op_eds.py \
+  --url https://www.kelly.senate.gov \
+  --db kelly.db \
+  --medium SenMarkKelly
+```
+
+The `--medium` flag is optional — include it if the politician publishes essays on Medium (many do). Use their Medium handle without the `@`.
+
+At the end, the script prints a list of any pieces it couldn't fully retrieve, with their URLs, so you can grab them manually (try pasting the URL into [web.archive.org](https://web.archive.org), or use library database access if you have it).
+
+> **Tip:** If the office uses unusual title conventions for op-ed announcements, add custom patterns: `--patterns "%column%,%writes in%"` (SQL LIKE syntax, comma-separated).
+
+---
+
 ## Step 6 — Connect to Claude Code
 
 This step makes the tool available as a Claude Code MCP server, so Claude can search the database directly when you ask questions.
@@ -159,6 +180,7 @@ Re-run the scrapers periodically to pull in new press releases and tweets:
 cd ~/Desktop/PoliticianGPT
 python3 scrape_press_releases.py --url https://www.kelly.senate.gov --db kelly.db
 python3 scrape_tweets.py --handles SenMarkKelly CaptMarkKelly --db kelly.db
+python3 scrape_op_eds.py --url https://www.kelly.senate.gov --db kelly.db --medium SenMarkKelly
 ```
 
 Both scripts are incremental — they skip anything already in the database, so subsequent runs are fast.

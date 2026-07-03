@@ -160,6 +160,67 @@ def search_tweets(
 
 
 @mcp.tool()
+def search_op_eds(
+    query: str,
+    date_from: str = "",
+    date_to: str = "",
+    limit: int = 15,
+) -> str:
+    """
+    Search a politician's published op-eds (external outlets and Medium).
+
+    Args:
+        query: Search terms (FTS5 syntax)
+        date_from: Optional start date (YYYY-MM-DD)
+        date_to: Optional end date (YYYY-MM-DD)
+        limit: Max results (default 15, max 100)
+    """
+    limit = min(limit, 100)
+    conn = get_conn()
+
+    if not table_has_rows(conn, "op_eds"):
+        conn.close()
+        return "No op-eds in DB yet. Run scrape_op_eds.py first."
+
+    sql = """
+        SELECT oe.date, oe.title, oe.outlet, oe.url, oe.needs_manual_retrieval,
+               snippet(op_eds_fts, 1, '[[', ']]', '...', 40) AS snip
+        FROM op_eds_fts
+        JOIN op_eds oe ON oe.id = op_eds_fts.rowid
+        WHERE op_eds_fts MATCH ?
+    """
+    params = [query]
+    if date_from:
+        sql += " AND oe.date >= ?"
+        params.append(date_from)
+    if date_to:
+        sql += " AND oe.date <= ?"
+        params.append(date_to)
+    sql += " ORDER BY rank LIMIT ?"
+    params.append(limit)
+
+    try:
+        rows = conn.execute(sql, params).fetchall()
+    except sqlite3.OperationalError as e:
+        return f"Query error: {e}"
+    finally:
+        conn.close()
+
+    if not rows:
+        return f'No op-eds found for "{query}" ({POLITICIAN_NAME}).'
+
+    total = get_conn().execute("SELECT COUNT(*) FROM op_eds").fetchone()[0]
+    out = [f'[{POLITICIAN_NAME}] {len(rows)} op-ed(s) for "{query}" (searched {total:,} total):\n']
+    for i, row in enumerate(rows, 1):
+        flag = " [EXCERPT ONLY — full text not yet retrieved]" if row["needs_manual_retrieval"] else ""
+        out.append(f"{i}. [{row['date']}] [{row['outlet']}] {row['title']}{flag}")
+        out.append(f"   {row['url']}")
+        out.append(f"   {row['snip']}")
+        out.append("")
+    return "\n".join(out)
+
+
+@mcp.tool()
 def db_status() -> str:
     """Returns the current status of the database — record counts and date ranges."""
     conn = get_conn()
@@ -174,6 +235,12 @@ def db_status() -> str:
         lines.append(f"Tweets:         {tw[0]:,}  ({tw[1]} → {tw[2]})")
     else:
         lines.append("Tweets:         0  (run scrape_tweets.py to populate)")
+    if table_has_rows(conn, "op_eds"):
+        oe = conn.execute("SELECT COUNT(*), MIN(date), MAX(date) FROM op_eds").fetchone()
+        manual = conn.execute("SELECT COUNT(*) FROM op_eds WHERE needs_manual_retrieval = 1").fetchone()[0]
+        lines.append(f"Op-eds:         {oe[0]:,}  ({oe[1]} → {oe[2]}, {manual} excerpt-only)")
+    else:
+        lines.append("Op-eds:         0  (run scrape_op_eds.py to populate)")
     conn.close()
     return "\n".join(lines)
 

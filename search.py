@@ -74,6 +74,26 @@ def search_tweets(conn, query, date_from=None, date_to=None, limit=15):
     return conn.execute(sql, params).fetchall()
 
 
+def search_op_eds(conn, query, date_from=None, date_to=None, limit=15):
+    sql = """
+        SELECT oe.date, oe.title, oe.outlet, oe.url, oe.needs_manual_retrieval,
+               snippet(op_eds_fts, 1, '[', ']', '...', 30) AS snip
+        FROM op_eds_fts
+        JOIN op_eds oe ON oe.id = op_eds_fts.rowid
+        WHERE op_eds_fts MATCH ?
+    """
+    params = [query]
+    if date_from:
+        sql += " AND oe.date >= ?"
+        params.append(date_from)
+    if date_to:
+        sql += " AND oe.date <= ?"
+        params.append(date_to)
+    sql += " ORDER BY rank LIMIT ?"
+    params.append(limit)
+    return conn.execute(sql, params).fetchall()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Search politician press releases and tweets")
     parser.add_argument("query", help="Search terms")
@@ -129,6 +149,20 @@ def main():
                 print(f"\n{i}. [@{handle}] [{date}] {url}")
                 print(textwrap.fill(snip, 66, initial_indent="   ", subsequent_indent="   "))
             print(f"\n  — {len(results)} result(s) —")
+
+    # Op-eds (shown unless the user restricted to press or tweets only)
+    if table_has_rows(conn, "op_eds") and not args.tweets and not args.press:
+        oe_count = count(conn, "op_eds")
+        print(f"\n{'='*70}\nOP-EDS ({oe_count:,} total)\n{'='*70}")
+        results = search_op_eds(conn, args.query, args.date_from, args.date_to, args.limit)
+        if not results:
+            print("  No results.")
+        for i, (date, title, outlet, url, manual, snip) in enumerate(results, 1):
+            flag = "  [EXCERPT ONLY — full text needs manual retrieval]" if manual else ""
+            print(f"\n{i}. [{date}] [{outlet}] {title}{flag}")
+            print(f"   {url}")
+            print(textwrap.fill(snip, 66, initial_indent="   ", subsequent_indent="   "))
+        print(f"\n  — {len(results)} result(s) —")
 
     conn.close()
     print()
